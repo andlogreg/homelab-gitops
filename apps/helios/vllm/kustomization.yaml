@@ -113,27 +113,23 @@ configMapGenerator:
       #   ~1.2 GiB unclaimed for that transient. Do NOT raise it back to squeeze out more
       #   cache: the headroom IS the feature, and the failure it prevents is a hard crash of
       #   the whole server -- every in-flight request included -- not a slow response.
-      # UNVERIFIED AGAINST v0.28.0 - read before the next bring-up. The image tag was taken
-      #   from v0.27.1 to v0.28.0 on 2026-08-30 while this overlay was commented out of
-      #   ../kustomization.yaml, so NOTHING below has been re-measured on v0.28.0. Every number
-      #   in this file was measured on v0.27.1. Three things in that release touch this config:
+      # UNVERIFIED ON v0.34.0 - read before the next bring-up. The tag went v0.27.1 -> v0.28.0
+      #   (2026-08-30) -> v0.34.0 (2026-12-01, TASK-167) while this overlay was commented out of
+      #   ../kustomization.yaml. Every number in this file was measured on v0.27.1. What moved:
       #
-      #   1. --max-num-batched-tokens: the DEFAULT moved 8192 -> 16384. This overlay deliberately
-      #      does not set it (see below), so it silently inherits the doubling. That matters here
-      #      specifically: the note on --gpu-memory-utilization records a server that died OOM
-      #      inside the linear-attention prefill kernel because a real long prefill took ~1.08 GiB
-      #      against a PROFILED peak of 0.39 GiB, and 0.92 leaves only ~1.2 GiB for that
-      #      transient. A doubled batched-token budget pushes on exactly that margin. If the
-      #      server starts and then dies on the first long prompt, set --max-num-batched-tokens
-      #      8192 to restore the old behaviour BEFORE touching --gpu-memory-utilization.
-      #   2. reasoning_content output removal is called a breaking CLIENT change. This overlay
-      #      runs --reasoning-parser qwen3 and Open WebUI is the client, so that lands on the
-      #      contract between them. Test a reasoning request end to end, not just pod readiness.
-      #   3. Transformers was bumped to 5.15.0, and bitsandbytes moved out-of-tree. Neither is
-      #      referenced here (this is an AWQ-INT4 checkpoint), so both should be inert.
+      #   1. v0.34.0 sizes the KV cache from memory measured after warm-up (the "extensible KV
+      #      cache", on by default on CUDA), not from a profiled estimate. The 0.92 below still
+      #      caps it; read the start-up log's cache size before trusting the notes on 0.92.
+      #   2. v0.28.0 removed reasoning_content from the output, a breaking CLIENT change. This
+      #      overlay runs --reasoning-parser qwen3 and Open WebUI is the client: test a reasoning
+      #      request end to end, not just pod readiness.
+      #   3. v0.28.0 bumped Transformers to 5.15.0 and moved bitsandbytes out-of-tree; both
+      #      should be inert for an AWQ-INT4 checkpoint.
+      #   4. Not checked: that the tool-call flags and the qwen3 parser names still parse.
       #
-      #   Checked and NOT a problem: the two removed flags, calculate_kv_scales and
-      #   override_attention_dtype, appear nowhere in this repo.
+      #   NOT a problem: v0.28.0's --max-num-batched-tokens rise to 16384 applies only to cards
+      #   with 160 GiB or more. This card's default is 2048 in v0.27.1, v0.28.0 and v0.34.0.
+      #   The removed flags calculate_kv_scales and override_attention_dtype appear nowhere here.
       # Deliberately NOT set: --trust-remote-code (this is a third-party quantization, and the
       #   flag executes code from the checkpoint), and --max-num-batched-tokens (the old value
       #   of 1024 throttles prefill hard, which is one of the things being measured).
