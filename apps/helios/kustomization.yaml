@@ -18,3 +18,5 @@ resources:
   # completion; a second attempt ran clean at roughly a hundred megabytes a second and was done
   # in under four minutes. Treat the hang as intermittent rather than expected.
   # - vllm
+  # The video-LLM lab (D46), with ollama at zero replicas; only one vllm overlay at a time.
+  - vllm-video

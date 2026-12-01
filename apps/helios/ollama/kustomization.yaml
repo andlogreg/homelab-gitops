@@ -47,6 +47,19 @@ patches:
                 envFrom:
                   - configMapRef:
                       name: ollama-config
+  # TEMPORARY: off while the video-LLM lab (D46) holds the one GPU; remove with ../vllm-video.
+  # Time-slicing would start both, and Flux undoes a `kubectl scale`. Removing ollama from
+  # ../kustomization.yaml instead would prune the volume with the hand-pulled models.
+  - target:
+      kind: Deployment
+      name: ollama
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: ollama
+      spec:
+        replicas: 0
   # Sized for holding several candidate models side by side while they are compared on the
   # same task; the shared base is deliberately left small for the CPU-only clusters. This
   # StorageClass does NOT allow volume expansion, so growing it later means deleting and

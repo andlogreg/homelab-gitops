@@ -1,0 +1,65 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: vllm
+# The video-LLM lab's server (D46, homelab-knowledge's video-llm-serving-lab.md). It shares the
+# namespace and names with ../vllm, so only one of the two can be listed in ../kustomization.yaml.
+resources:
+  - ../../base/vllm/gpu
+  - ingress.yaml
+  - external-secret.yaml
+  - persistent-volume-claim.yaml
+
+configMapGenerator:
+  - name: vllm-config
+    literals:
+      - MODEL_NAME=Qwen/Qwen3-VL-8B-Instruct
+      # Same as ../vllm, whose notes say why and that it is not a proven fix for the stalled download.
+      - HF_HUB_DISABLE_XET=1
+      # The single quotes inside reach `sh -c` in the base's command, which keeps each JSON value
+      # one argument. YAML turns each '' into one '.
+      # --limit-mm-per-prompt: also the video size the start-up memory check plans for, so it
+      #   matches the largest clip really sent.
+      # --max-model-len 16384: the 262,144 default needs ~36 GiB of KV and fails start-up. The
+      #   preprocessor caps one video at ~12,300 tokens, so 16k fits any video plus its text.
+      # --gpu-memory-utilization 0.92: an unset value means 1.0 since v0.34.0.
+      - 'VLLM_ARGS=--limit-mm-per-prompt ''{"video": {"count": 1, "num_frames": 32, "width": 640, "height": 360}}'' --media-io-kwargs ''{"video": {"num_frames": 32}}'' --allowed-local-media-path /clips --max-model-len 16384 --gpu-memory-utilization 0.92 --port 8000'
+
+patches:
+  - target:
+      kind: Deployment
+      name: vllm
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: vllm
+      spec:
+        template:
+          spec:
+            containers:
+              - name: vllm
+                envFrom:
+                  - configMapRef:
+                      name: vllm-config
+                volumeMounts:
+                  - name: clips
+                    mountPath: /clips
+                    readOnly: true
+            volumes:
+              - name: clips
+                persistentVolumeClaim:
+                  claimName: vllm-clips
+                  readOnly: true
+  # Room for this model (16.3 GiB) and Qwen2.5-VL-7B (15.4 GiB) side by side; local-path cannot grow it later.
+  - target:
+      kind: PersistentVolumeClaim
+      name: vllm-data
+    patch: |-
+      apiVersion: v1
+      kind: PersistentVolumeClaim
+      metadata:
+        name: vllm-data
+      spec:
+        resources:
+          requests:
+            storage: 40Gi
