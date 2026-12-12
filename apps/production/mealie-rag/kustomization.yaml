@@ -7,6 +7,29 @@ resources:
 
 patches:
   - path: external-secret.yaml
+  # Parked at zero (2026-12-12): unused, and its ingest is retired. Qdrant's volume is kept; delete
+  # these three patches to bring it back.
+  - target:
+      kind: Deployment
+      name: mealie-rag
+    patch: |
+      - op: replace
+        path: /spec/replicas
+        value: 0
+  - target:
+      kind: Deployment
+      name: mealie-rag-api
+    patch: |
+      - op: replace
+        path: /spec/replicas
+        value: 0
+  - target:
+      kind: HelmRelease
+      name: qdrant
+    patch: |
+      - op: add
+        path: /spec/values/replicaCount
+        value: 0
 #   - target:
 #       kind: Deployment
 #       name: mealie-rag

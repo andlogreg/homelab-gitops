@@ -4,3 +4,13 @@ namespace: n8n
 resources:
   - ../../base/n8n
   - ingress.yaml
+
+patches:
+  # Parked at zero (2026-12-12): unused. Its volume is kept; delete this patch to bring it back.
+  - target:
+      kind: Deployment
+      name: n8n
+    patch: |
+      - op: replace
+        path: /spec/replicas
+        value: 0

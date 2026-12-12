@@ -13,6 +13,15 @@ patches:
       kind: Cluster
       name: litellm-db-00
   - path: references_patch.yaml
+  # Parked at zero (2026-12-12) with its only consumer, mealie-rag. The database keeps running and
+  # backing up; delete this patch to bring the app back.
+  - target:
+      kind: Deployment
+      name: litellm
+    patch: |
+      - op: replace
+        path: /spec/replicas
+        value: 0
 
 configMapGenerator:
   - name: litellm-config
