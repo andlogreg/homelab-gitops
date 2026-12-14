@@ -18,7 +18,7 @@ spec:
     spec:
       containers:
         - name: littlelink
-          image: ghcr.io/timothystewart6/littlelink-server:latest@sha256:0dc5c21e63e1a398e036c851b207a42a740481785af4b937b46ac4caecda1148
+          image: ghcr.io/timothystewart6/littlelink-server:latest@sha256:daa43d34642a1dcd40ece134bc5ecd8be12bef77d67150f380597049456a27d4
           ports:
             - containerPort: 3000
           envFrom:
