@@ -7,3 +7,8 @@ resources:
 
 patches:
   - path: velero_backup_patch.yaml
+
+# Parked 2026-12-18. Remove this block to resume the dashboard and Velero volume backups.
+replicas:
+  - name: homarr
+    count: 0
