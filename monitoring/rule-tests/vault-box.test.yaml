@@ -1,12 +1,14 @@
-# The vault box's disk usage alert (D47, TASK-179).
+# The vault box's three alerts: VaultBoxDown, PersonalDataLocked, and VaultBoxFilesystemSpaceLow (D47, TASK-179).
 rule_files:
   - ../configs/production/prometheusrule-vault-box.yaml
 evaluation_interval: 1m
 
 tests:
-  # 1. Healthy vault-box: / at 33%, /srv/vault at 75%, and a nearly full /tmp that must be ignored.
+  # 1. Healthy vault-box: up=1, / at 33%, /srv/vault at 75%, and a nearly full /tmp that must be ignored.
   - interval: 1m
     input_series:
+      - series: 'up{job="vault-box",instance="vault-box"}'
+        values: '1x60'
       - series: 'node_filesystem_avail_bytes{job="vault-box",instance="vault-box",device="/dev/sda1",fstype="ext4",mountpoint="/"}'
         values: '67x60'
       - series: 'node_filesystem_size_bytes{job="vault-box",instance="vault-box",device="/dev/sda1",fstype="ext4",mountpoint="/"}'
@@ -20,21 +22,29 @@ tests:
       - series: 'node_filesystem_size_bytes{job="vault-box",instance="vault-box",device="tmpfs",fstype="tmpfs",mountpoint="/tmp"}'
         values: '100x60'
     alert_rule_test:
+      - {eval_time: 1h, alertname: VaultBoxDown, exp_alerts: []}
+      - {eval_time: 1h, alertname: PersonalDataLocked, exp_alerts: []}
       - {eval_time: 1h, alertname: VaultBoxFilesystemSpaceLow, exp_alerts: []}
 
-  # 2. Just below threshold (89.9% used on /srv/vault): stays quiet.
+  # 2. Just below threshold (89.9% used on /srv/vault): all three stay quiet.
   - interval: 1m
     input_series:
+      - series: 'up{job="vault-box",instance="vault-box"}'
+        values: '1x60'
       - series: 'node_filesystem_avail_bytes{job="vault-box",instance="vault-box",device="/dev/mapper/vault",fstype="ext4",mountpoint="/srv/vault"}'
         values: '10.1x60'
       - series: 'node_filesystem_size_bytes{job="vault-box",instance="vault-box",device="/dev/mapper/vault",fstype="ext4",mountpoint="/srv/vault"}'
         values: '100x60'
     alert_rule_test:
+      - {eval_time: 1h, alertname: VaultBoxDown, exp_alerts: []}
+      - {eval_time: 1h, alertname: PersonalDataLocked, exp_alerts: []}
       - {eval_time: 1h, alertname: VaultBoxFilesystemSpaceLow, exp_alerts: []}
 
   # 3. Exact 90.0% threshold on /srv/vault for 30m, then drops to 85% used: fires after 15m and clears.
   - interval: 1m
     input_series:
+      - series: 'up{job="vault-box",instance="vault-box"}'
+        values: '1x50'
       - series: 'node_filesystem_avail_bytes{job="vault-box",instance="vault-box",device="/dev/mapper/vault",fstype="ext4",mountpoint="/srv/vault"}'
         values: '10x30 15x20'
       - series: 'node_filesystem_size_bytes{job="vault-box",instance="vault-box",device="/dev/mapper/vault",fstype="ext4",mountpoint="/srv/vault"}'
@@ -50,12 +60,18 @@ tests:
               description: "/srv/vault on vault-box has been at or above 90% usage for 15 minutes. Check ~agent/ IDE/agent caches and /opt before pruning or growing the volume (vault-box runbook)."
       - {eval_time: 35m, alertname: VaultBoxFilesystemSpaceLow, exp_alerts: []}
 
-  # 4. Root / reaches 92.0% used starting at 10m: silent at 24m, fires at 26m.
+  # 4. Root / reaches 92.0% used starting at 10m (while /srv/vault is mounted): silent at 24m, fires at 26m.
   - interval: 1m
     input_series:
+      - series: 'up{job="vault-box",instance="vault-box"}'
+        values: '1x40'
       - series: 'node_filesystem_avail_bytes{job="vault-box",instance="vault-box",device="/dev/sda1",fstype="ext4",mountpoint="/"}'
         values: '67x10 8x30'
       - series: 'node_filesystem_size_bytes{job="vault-box",instance="vault-box",device="/dev/sda1",fstype="ext4",mountpoint="/"}'
+        values: '100x40'
+      - series: 'node_filesystem_avail_bytes{job="vault-box",instance="vault-box",device="/dev/mapper/vault",fstype="ext4",mountpoint="/srv/vault"}'
+        values: '25x40'
+      - series: 'node_filesystem_size_bytes{job="vault-box",instance="vault-box",device="/dev/mapper/vault",fstype="ext4",mountpoint="/srv/vault"}'
         values: '100x40'
     alert_rule_test:
       - {eval_time: 24m, alertname: VaultBoxFilesystemSpaceLow, exp_alerts: []}
@@ -70,6 +86,8 @@ tests:
   # 5. Both / (91%) and /srv/vault (95%) above threshold: both instances fire at 16m.
   - interval: 1m
     input_series:
+      - series: 'up{job="vault-box",instance="vault-box"}'
+        values: '1x30'
       - series: 'node_filesystem_avail_bytes{job="vault-box",instance="vault-box",device="/dev/sda1",fstype="ext4",mountpoint="/"}'
         values: '9x30'
       - series: 'node_filesystem_size_bytes{job="vault-box",instance="vault-box",device="/dev/sda1",fstype="ext4",mountpoint="/"}'
@@ -91,19 +109,38 @@ tests:
               summary: "vault-box /srv/vault is 95.0% used"
               description: "/srv/vault on vault-box has been at or above 90% usage for 15 minutes. Check ~agent/ IDE/agent caches and /opt before pruning or growing the volume (vault-box runbook)."
 
-  # 6. Locked /srv/vault after a david-i reboot: series absent while / is healthy -> stays quiet.
+  # 6. Boot after a david-i reboot: /srv/vault stays locked for 40m, then unlocked.
+  #    Only PersonalDataLocked fires after 10m and clears after unlock.
   - interval: 1m
     input_series:
+      - series: 'up{job="vault-box",instance="vault-box"}'
+        values: '1x70'
       - series: 'node_filesystem_avail_bytes{job="vault-box",instance="vault-box",device="/dev/sda1",fstype="ext4",mountpoint="/"}'
-        values: '67x60'
+        values: '67x70'
       - series: 'node_filesystem_size_bytes{job="vault-box",instance="vault-box",device="/dev/sda1",fstype="ext4",mountpoint="/"}'
-        values: '100x60'
+        values: '100x70'
+      - series: 'node_filesystem_avail_bytes{job="vault-box",instance="vault-box",device="/dev/mapper/vault",fstype="ext4",mountpoint="/srv/vault"}'
+        values: '_x40 25x30'
+      - series: 'node_filesystem_size_bytes{job="vault-box",instance="vault-box",device="/dev/mapper/vault",fstype="ext4",mountpoint="/srv/vault"}'
+        values: '_x40 100x30'
     alert_rule_test:
-      - {eval_time: 1h, alertname: VaultBoxFilesystemSpaceLow, exp_alerts: []}
+      - {eval_time: 9m, alertname: PersonalDataLocked, exp_alerts: []}
+      - eval_time: 11m
+        alertname: PersonalDataLocked
+        exp_alerts:
+          - exp_labels: {severity: warning, job: vault-box, instance: vault-box, mountpoint: /srv/vault}
+            exp_annotations:
+              summary: "The vault box's personal data is locked"
+              description: "/srv/vault is not mounted on vault-box, so Obsidian Sync and both Remote Control agents are waiting. After a david-i or VM reboot that is the encrypted volume waiting for its passphrase: run scripts/unlock-personal-data admin@192.168.0.45 from homelab-infra, on the laptop or in the devcontainer."
+      - {eval_time: 11m, alertname: VaultBoxFilesystemSpaceLow, exp_alerts: []}
+      - {eval_time: 11m, alertname: VaultBoxDown, exp_alerts: []}
+      - {eval_time: 50m, alertname: PersonalDataLocked, exp_alerts: []}
 
   # 7. Transient spike (95% for 10m): stays quiet.
   - interval: 1m
     input_series:
+      - series: 'up{job="vault-box",instance="vault-box"}'
+        values: '1x35'
       - series: 'node_filesystem_avail_bytes{job="vault-box",instance="vault-box",device="/dev/mapper/vault",fstype="ext4",mountpoint="/srv/vault"}'
         values: '25x5 5x10 25x20'
       - series: 'node_filesystem_size_bytes{job="vault-box",instance="vault-box",device="/dev/mapper/vault",fstype="ext4",mountpoint="/srv/vault"}'
@@ -112,3 +149,52 @@ tests:
       - {eval_time: 14m, alertname: VaultBoxFilesystemSpaceLow, exp_alerts: []}
       - {eval_time: 16m, alertname: VaultBoxFilesystemSpaceLow, exp_alerts: []}
       - {eval_time: 30m, alertname: VaultBoxFilesystemSpaceLow, exp_alerts: []}
+
+  # 8. vault-box stops answering at 10m: filesystem series go stale.
+  #    Only VaultBoxDown fires after 15m; PersonalDataLocked and VaultBoxFilesystemSpaceLow stay quiet.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="vault-box",instance="vault-box"}'
+        values: '1x10 0x40'
+      - series: 'node_filesystem_avail_bytes{job="vault-box",instance="vault-box",device="/dev/mapper/vault",fstype="ext4",mountpoint="/srv/vault"}'
+        values: '25x10 stale'
+      - series: 'node_filesystem_size_bytes{job="vault-box",instance="vault-box",device="/dev/mapper/vault",fstype="ext4",mountpoint="/srv/vault"}'
+        values: '100x10 stale'
+    alert_rule_test:
+      - {eval_time: 24m, alertname: VaultBoxDown, exp_alerts: []}
+      - eval_time: 26m
+        alertname: VaultBoxDown
+        exp_alerts:
+          - exp_labels: {severity: warning, job: vault-box, instance: vault-box}
+            exp_annotations:
+              summary: "The vault box has not answered Prometheus for 15 minutes"
+              description: "vault-box, or its node_exporter, is down. If it is the VM, Obsidian Sync and both Remote Control agents (Claude and agy) are offline. Check ssh admin@192.168.0.45 or qm status 105 on david-i."
+      - {eval_time: 40m, alertname: PersonalDataLocked, exp_alerts: []}
+      - {eval_time: 40m, alertname: VaultBoxFilesystemSpaceLow, exp_alerts: []}
+
+  # 9. ScrapeConfig removed altogether (up series absent): VaultBoxDown fires via absent(), PersonalDataLocked stays quiet.
+  - interval: 1m
+    input_series: []
+    alert_rule_test:
+      - {eval_time: 14m, alertname: VaultBoxDown, exp_alerts: []}
+      - eval_time: 16m
+        alertname: VaultBoxDown
+        exp_alerts:
+          - exp_labels: {severity: warning, job: vault-box}
+            exp_annotations:
+              summary: "The vault box has not answered Prometheus for 15 minutes"
+              description: "vault-box, or its node_exporter, is down. If it is the VM, Obsidian Sync and both Remote Control agents (Claude and agy) are offline. Check ssh admin@192.168.0.45 or qm status 105 on david-i."
+      - {eval_time: 16m, alertname: PersonalDataLocked, exp_alerts: []}
+
+  # 10. Routine 5m reboot: up drops for 5m then recovers with /srv/vault mounted -> VaultBoxDown stays quiet.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="vault-box",instance="vault-box"}'
+        values: '1x10 0x5 1x30'
+      - series: 'node_filesystem_avail_bytes{job="vault-box",instance="vault-box",device="/dev/mapper/vault",fstype="ext4",mountpoint="/srv/vault"}'
+        values: '25x10 stale 25x30'
+      - series: 'node_filesystem_size_bytes{job="vault-box",instance="vault-box",device="/dev/mapper/vault",fstype="ext4",mountpoint="/srv/vault"}'
+        values: '100x10 stale 100x30'
+    alert_rule_test:
+      - {eval_time: 25m, alertname: VaultBoxDown, exp_alerts: []}
+      - {eval_time: 40m, alertname: VaultBoxDown, exp_alerts: []}

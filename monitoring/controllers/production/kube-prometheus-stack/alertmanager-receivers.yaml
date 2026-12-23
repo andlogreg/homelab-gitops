@@ -141,11 +141,12 @@ spec:
               matchers:
                 - alertname =~ "ProxmoxHostThinPoolSpaceLow|ThinPoolCollectorStale|SmartTextfileCollectorStale"
               repeat_interval: 24h
-            # The vault box's disk usage alert (TASK-179): observe whether IDE/agent caches
-            # auto-clean before pruning or growing the volume. Same-day check, so a daily repeat.
+            # The vault box's warnings (TASK-179): VM/exporter down or disk at 90% (observe
+            # whether IDE/agent caches auto-clean before pruning or growing the volume).
+            # Same-day checks, so a daily repeat. PersonalDataLocked rides its own 12h route above.
             - receiver: telegram
               matchers:
-                - alertname = "VaultBoxFilesystemSpaceLow"
+                - alertname =~ "VaultBoxDown|VaultBoxFilesystemSpaceLow"
               repeat_interval: 24h
             - receiver: telegram
               matchers:

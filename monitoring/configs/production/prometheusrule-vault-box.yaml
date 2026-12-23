@@ -1,11 +1,12 @@
 ---
-# Rules for the vault box VM (D47, TASK-179): warn when / or /srv/vault reaches 90% usage so
-# IDE/agent caches can be observed and pruned (or the LUKS volume grown) before Obsidian Sync,
-# git, or the Remote Control agents fail silently.
+# Rules for the vault box VM (D47, TASK-179):
+# - VaultBoxDown: VM or node_exporter stops answering (or ScrapeConfig disappears).
+# - PersonalDataLocked: /srv/vault is not mounted after a david-i or VM reboot (D42). Same
+#   alertname as hub and production so a whole-house power cut groups all three into one message.
+# - VaultBoxFilesystemSpaceLow: / or /srv/vault reaches 90% non-root usage.
 #
-# Uses avail_bytes (non-root usable space), since agent and obsync cannot write into ext4's
-# root-reserved blocks. When /srv/vault is locked after a david-i reboot, its series is absent
-# and the rule evaluates / cleanly without misfiring.
+# One alert per failure: while vault-box does not answer, its filesystem series go stale and
+# PersonalDataLocked is gated on up == 1, so only VaultBoxDown fires.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
@@ -15,6 +16,34 @@ spec:
   groups:
     - name: vault-box
       rules:
+        - alert: VaultBoxDown
+          expr: 'up{job="vault-box"} == 0 or absent(up{job="vault-box"})'
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "The vault box has not answered Prometheus for 15 minutes"
+            description: >-
+              vault-box, or its node_exporter, is down. If it is the VM, Obsidian Sync and both
+              Remote Control agents (Claude and agy) are offline. Check ssh admin@192.168.0.45 or
+              qm status 105 on david-i.
+        # /srv/vault is an encrypted volume opened by hand after each boot (D42). Same pattern as
+        # production's PersonalDataLocked (prometheusrule-personal-data.yaml): absent() fires when
+        # the exporter answers without /srv/vault mounted, and stays quiet while vault-box is down.
+        - alert: PersonalDataLocked
+          expr: |-
+            absent(node_filesystem_size_bytes{job="vault-box",instance="vault-box",mountpoint="/srv/vault"})
+            and on() up{job="vault-box",instance="vault-box"} == 1
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "The vault box's personal data is locked"
+            description: >-
+              /srv/vault is not mounted on vault-box, so Obsidian Sync and both Remote Control
+              agents are waiting. After a david-i or VM reboot that is the encrypted volume
+              waiting for its passphrase: run scripts/unlock-personal-data admin@192.168.0.45
+              from homelab-infra, on the laptop or in the devcontainer.
         - alert: VaultBoxFilesystemSpaceLow
           expr: |-
             (
