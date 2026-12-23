@@ -141,6 +141,12 @@ spec:
               matchers:
                 - alertname =~ "ProxmoxHostThinPoolSpaceLow|ThinPoolCollectorStale|SmartTextfileCollectorStale"
               repeat_interval: 24h
+            # The vault box's disk usage alert (TASK-179): observe whether IDE/agent caches
+            # auto-clean before pruning or growing the volume. Same-day check, so a daily repeat.
+            - receiver: telegram
+              matchers:
+                - alertname = "VaultBoxFilesystemSpaceLow"
+              repeat_interval: 24h
             - receiver: telegram
               matchers:
                 - severity = "critical"

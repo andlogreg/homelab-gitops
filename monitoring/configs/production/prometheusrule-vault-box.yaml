@@ -1,0 +1,32 @@
+---
+# Rules for the vault box VM (D47, TASK-179): warn when / or /srv/vault reaches 90% usage so
+# IDE/agent caches can be observed and pruned (or the LUKS volume grown) before Obsidian Sync,
+# git, or the Remote Control agents fail silently.
+#
+# Uses avail_bytes (non-root usable space), since agent and obsync cannot write into ext4's
+# root-reserved blocks. When /srv/vault is locked after a david-i reboot, its series is absent
+# and the rule evaluates / cleanly without misfiring.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: vault-box
+  namespace: monitoring
+spec:
+  groups:
+    - name: vault-box
+      rules:
+        - alert: VaultBoxFilesystemSpaceLow
+          expr: |-
+            (
+              1 - node_filesystem_avail_bytes{job="vault-box",mountpoint=~"/|/srv/vault"}
+                / node_filesystem_size_bytes{job="vault-box",mountpoint=~"/|/srv/vault"}
+            ) * 100 >= 90
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "vault-box {{ $labels.mountpoint }} is {{ $value | printf \"%.1f\" }}% used"
+            description: >-
+              {{ $labels.mountpoint }} on vault-box has been at or above 90% usage for 15 minutes.
+              Check ~agent/ IDE/agent caches and /opt before pruning or growing the volume
+              (vault-box runbook).

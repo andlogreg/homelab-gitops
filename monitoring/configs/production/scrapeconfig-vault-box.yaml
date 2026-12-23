@@ -1,0 +1,16 @@
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: ScrapeConfig
+metadata:
+  name: vault-box
+  namespace: monitoring
+spec:
+  # node_exporter on the vault box VM (D47, TASK-179). Its own job, so the chart's
+  # node-exporter rules and recording rules leave it alone; prometheusrule-vault-box.yaml
+  # holds its rules.
+  staticConfigs:
+    - targets: ["192.168.0.45:9100"]
+      labels:
+        instance: vault-box
+  relabelings:
+    - targetLabel: job
+      replacement: vault-box

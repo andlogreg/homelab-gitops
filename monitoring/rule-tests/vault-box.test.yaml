@@ -1,0 +1,114 @@
+# The vault box's disk usage alert (D47, TASK-179).
+rule_files:
+  - ../configs/production/prometheusrule-vault-box.yaml
+evaluation_interval: 1m
+
+tests:
+  # 1. Healthy vault-box: / at 33%, /srv/vault at 75%, and a nearly full /tmp that must be ignored.
+  - interval: 1m
+    input_series:
+      - series: 'node_filesystem_avail_bytes{job="vault-box",instance="vault-box",device="/dev/sda1",fstype="ext4",mountpoint="/"}'
+        values: '67x60'
+      - series: 'node_filesystem_size_bytes{job="vault-box",instance="vault-box",device="/dev/sda1",fstype="ext4",mountpoint="/"}'
+        values: '100x60'
+      - series: 'node_filesystem_avail_bytes{job="vault-box",instance="vault-box",device="/dev/mapper/vault",fstype="ext4",mountpoint="/srv/vault"}'
+        values: '25x60'
+      - series: 'node_filesystem_size_bytes{job="vault-box",instance="vault-box",device="/dev/mapper/vault",fstype="ext4",mountpoint="/srv/vault"}'
+        values: '100x60'
+      - series: 'node_filesystem_avail_bytes{job="vault-box",instance="vault-box",device="tmpfs",fstype="tmpfs",mountpoint="/tmp"}'
+        values: '2x60'
+      - series: 'node_filesystem_size_bytes{job="vault-box",instance="vault-box",device="tmpfs",fstype="tmpfs",mountpoint="/tmp"}'
+        values: '100x60'
+    alert_rule_test:
+      - {eval_time: 1h, alertname: VaultBoxFilesystemSpaceLow, exp_alerts: []}
+
+  # 2. Just below threshold (89.9% used on /srv/vault): stays quiet.
+  - interval: 1m
+    input_series:
+      - series: 'node_filesystem_avail_bytes{job="vault-box",instance="vault-box",device="/dev/mapper/vault",fstype="ext4",mountpoint="/srv/vault"}'
+        values: '10.1x60'
+      - series: 'node_filesystem_size_bytes{job="vault-box",instance="vault-box",device="/dev/mapper/vault",fstype="ext4",mountpoint="/srv/vault"}'
+        values: '100x60'
+    alert_rule_test:
+      - {eval_time: 1h, alertname: VaultBoxFilesystemSpaceLow, exp_alerts: []}
+
+  # 3. Exact 90.0% threshold on /srv/vault for 30m, then drops to 85% used: fires after 15m and clears.
+  - interval: 1m
+    input_series:
+      - series: 'node_filesystem_avail_bytes{job="vault-box",instance="vault-box",device="/dev/mapper/vault",fstype="ext4",mountpoint="/srv/vault"}'
+        values: '10x30 15x20'
+      - series: 'node_filesystem_size_bytes{job="vault-box",instance="vault-box",device="/dev/mapper/vault",fstype="ext4",mountpoint="/srv/vault"}'
+        values: '100x50'
+    alert_rule_test:
+      - {eval_time: 14m, alertname: VaultBoxFilesystemSpaceLow, exp_alerts: []}
+      - eval_time: 16m
+        alertname: VaultBoxFilesystemSpaceLow
+        exp_alerts:
+          - exp_labels: {severity: warning, job: vault-box, instance: vault-box, device: /dev/mapper/vault, fstype: ext4, mountpoint: /srv/vault}
+            exp_annotations:
+              summary: "vault-box /srv/vault is 90.0% used"
+              description: "/srv/vault on vault-box has been at or above 90% usage for 15 minutes. Check ~agent/ IDE/agent caches and /opt before pruning or growing the volume (vault-box runbook)."
+      - {eval_time: 35m, alertname: VaultBoxFilesystemSpaceLow, exp_alerts: []}
+
+  # 4. Root / reaches 92.0% used starting at 10m: silent at 24m, fires at 26m.
+  - interval: 1m
+    input_series:
+      - series: 'node_filesystem_avail_bytes{job="vault-box",instance="vault-box",device="/dev/sda1",fstype="ext4",mountpoint="/"}'
+        values: '67x10 8x30'
+      - series: 'node_filesystem_size_bytes{job="vault-box",instance="vault-box",device="/dev/sda1",fstype="ext4",mountpoint="/"}'
+        values: '100x40'
+    alert_rule_test:
+      - {eval_time: 24m, alertname: VaultBoxFilesystemSpaceLow, exp_alerts: []}
+      - eval_time: 26m
+        alertname: VaultBoxFilesystemSpaceLow
+        exp_alerts:
+          - exp_labels: {severity: warning, job: vault-box, instance: vault-box, device: /dev/sda1, fstype: ext4, mountpoint: /}
+            exp_annotations:
+              summary: "vault-box / is 92.0% used"
+              description: "/ on vault-box has been at or above 90% usage for 15 minutes. Check ~agent/ IDE/agent caches and /opt before pruning or growing the volume (vault-box runbook)."
+
+  # 5. Both / (91%) and /srv/vault (95%) above threshold: both instances fire at 16m.
+  - interval: 1m
+    input_series:
+      - series: 'node_filesystem_avail_bytes{job="vault-box",instance="vault-box",device="/dev/sda1",fstype="ext4",mountpoint="/"}'
+        values: '9x30'
+      - series: 'node_filesystem_size_bytes{job="vault-box",instance="vault-box",device="/dev/sda1",fstype="ext4",mountpoint="/"}'
+        values: '100x30'
+      - series: 'node_filesystem_avail_bytes{job="vault-box",instance="vault-box",device="/dev/mapper/vault",fstype="ext4",mountpoint="/srv/vault"}'
+        values: '5x30'
+      - series: 'node_filesystem_size_bytes{job="vault-box",instance="vault-box",device="/dev/mapper/vault",fstype="ext4",mountpoint="/srv/vault"}'
+        values: '100x30'
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: VaultBoxFilesystemSpaceLow
+        exp_alerts:
+          - exp_labels: {severity: warning, job: vault-box, instance: vault-box, device: /dev/sda1, fstype: ext4, mountpoint: /}
+            exp_annotations:
+              summary: "vault-box / is 91.0% used"
+              description: "/ on vault-box has been at or above 90% usage for 15 minutes. Check ~agent/ IDE/agent caches and /opt before pruning or growing the volume (vault-box runbook)."
+          - exp_labels: {severity: warning, job: vault-box, instance: vault-box, device: /dev/mapper/vault, fstype: ext4, mountpoint: /srv/vault}
+            exp_annotations:
+              summary: "vault-box /srv/vault is 95.0% used"
+              description: "/srv/vault on vault-box has been at or above 90% usage for 15 minutes. Check ~agent/ IDE/agent caches and /opt before pruning or growing the volume (vault-box runbook)."
+
+  # 6. Locked /srv/vault after a david-i reboot: series absent while / is healthy -> stays quiet.
+  - interval: 1m
+    input_series:
+      - series: 'node_filesystem_avail_bytes{job="vault-box",instance="vault-box",device="/dev/sda1",fstype="ext4",mountpoint="/"}'
+        values: '67x60'
+      - series: 'node_filesystem_size_bytes{job="vault-box",instance="vault-box",device="/dev/sda1",fstype="ext4",mountpoint="/"}'
+        values: '100x60'
+    alert_rule_test:
+      - {eval_time: 1h, alertname: VaultBoxFilesystemSpaceLow, exp_alerts: []}
+
+  # 7. Transient spike (95% for 10m): stays quiet.
+  - interval: 1m
+    input_series:
+      - series: 'node_filesystem_avail_bytes{job="vault-box",instance="vault-box",device="/dev/mapper/vault",fstype="ext4",mountpoint="/srv/vault"}'
+        values: '25x5 5x10 25x20'
+      - series: 'node_filesystem_size_bytes{job="vault-box",instance="vault-box",device="/dev/mapper/vault",fstype="ext4",mountpoint="/srv/vault"}'
+        values: '100x35'
+    alert_rule_test:
+      - {eval_time: 14m, alertname: VaultBoxFilesystemSpaceLow, exp_alerts: []}
+      - {eval_time: 16m, alertname: VaultBoxFilesystemSpaceLow, exp_alerts: []}
+      - {eval_time: 30m, alertname: VaultBoxFilesystemSpaceLow, exp_alerts: []}
