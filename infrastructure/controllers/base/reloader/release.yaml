@@ -55,11 +55,13 @@ spec:
 
       deployment:
         # A single small controller; sized to stay well clear of the always-on
-        # nodes' memory budget. No CPU limit on purpose: throttling a controller
-        # that is idle 99% of the time only delays the reload it exists to do.
+        # nodes' memory budget. Memory request re-measured Dec 2026 (10d p99
+        # working set 69.9 Mi, RSS 28.7 Mi). No CPU limit on purpose: throttling
+        # a controller that is idle 99% of the time only delays the reload it
+        # exists to do.
         resources:
           requests:
             cpu: 10m
-            memory: 64Mi
+            memory: 96Mi
           limits:
             memory: 128Mi
