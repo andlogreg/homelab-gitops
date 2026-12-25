@@ -22,7 +22,7 @@ spec:
     spec:
       containers:
         - name: mealie
-          image: ghcr.io/mealie-recipes/mealie:v3.24.0
+          image: ghcr.io/mealie-recipes/mealie:v3.33.0
           # Requests re-measured Dec 2026 (10d p99 working set 273.5 Mi after Dec 16 reboot; no limits on purpose).
           resources:
             requests:
